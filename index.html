@@ -30,7 +30,7 @@
             </div>
           </div>
           <div class="hero-art" aria-hidden="true">
-            <canvas id="title-art" width="576" height="448"></canvas>
+            <img src="assets/opening.webp" width="1536" height="1024" alt="" fetchpriority="high">
             <span class="art-corner corner-top"></span><span class="art-corner corner-bottom"></span>
           </div>
         </div>
@@ -85,18 +85,24 @@
               <div class="mission-row"><span class="mission-icon chest-icon" aria-hidden="true"></span><span>宝箱</span><strong id="chest-value">0 / 1</strong></div>
               <div class="mission-row" id="exit-status"><span class="mission-icon lock-icon" aria-hidden="true"></span><span>出口</span><strong id="exit-value" role="status">施錠中</strong></div>
             </div>
-            <div class="dpad" aria-label="移動ボタン">
-              <button type="button" class="direction up" data-direction="0" aria-label="上に移動">▲</button>
-              <button type="button" class="direction left" data-direction="1" aria-label="左に移動">◀</button>
-              <span class="dpad-center" aria-hidden="true"><span></span></span>
-              <button type="button" class="direction down" data-direction="2" aria-label="下に移動">▼</button>
-              <button type="button" class="direction right" data-direction="3" aria-label="右に移動">▶</button>
+            <div class="movement-panel">
+              <p class="enemy-guide" id="enemy-guide" hidden><span aria-hidden="true"></span>敵の移動先</p>
+              <div class="dpad" aria-label="移動ボタン">
+                <button type="button" class="direction up" data-direction="0" aria-label="上に移動">▲</button>
+                <button type="button" class="direction left" data-direction="1" aria-label="左に移動">◀</button>
+                <span class="dpad-center" aria-hidden="true"><span></span></span>
+                <button type="button" class="direction down" data-direction="2" aria-label="下に移動">▼</button>
+                <button type="button" class="direction right" data-direction="3" aria-label="右に移動">▶</button>
+              </div>
             </div>
           </aside>
         </div>
       </section>
 
       <section id="result-screen" class="result-screen" aria-labelledby="result-title" hidden>
+        <div class="result-art" aria-hidden="true">
+          <img src="assets/ending.webp" width="1536" height="1024" alt="" decoding="async" fetchpriority="low">
+        </div>
         <div class="result-panel">
           <p class="result-reason" id="result-reason"></p>
           <h2 id="result-title" tabindex="-1">GAME OVER</h2>

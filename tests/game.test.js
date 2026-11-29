@@ -20,7 +20,14 @@ function fixture(floor) {
 
 function harness(generate = fixture, storage = new Map()) {
   const noOp = () => {};
-  const context = new Proxy({ createRadialGradient: () => ({ addColorStop: noOp }) }, {
+  const warningCells = new Set();
+  const context = new Proxy({
+    createRadialGradient: () => ({ addColorStop: noOp }),
+    drawImage: () => warningCells.clear(),
+    fillRect(x, y) {
+      if (this.fillStyle === '#e5a4f5') warningCells.add(cell(Math.floor(x / 32), Math.floor(y / 32)));
+    },
+  }, {
     get: (target, key) => target[key] ?? noOp,
   });
 
@@ -72,7 +79,7 @@ function harness(generate = fixture, storage = new Map()) {
     window.emit('keyup', { key });
   }
   return {
-    at, frame, key, window, buttons, storage,
+    at, frame, key, window, buttons, storage, warningCells: () => [...warningCells],
     start: () => { key('Enter'); frame(); },
     advanceWithoutFrame: (elapsed) => { now += elapsed; },
     text: (id) => at(id).textContent,
@@ -164,13 +171,35 @@ test('trap invulnerability, carried life, and fatal contact', () => {
   assert.match(game.text('result-reason'), /ライフ/);
 });
 
-test('a moving monster damages the player only on contact', () => {
+test('monster warnings appear a full step before contact and follow the announced cells', () => {
   const game = harness((floor) => ({ ...fixture(floor), exit: cell(5, 5), monsters: [cell(1, 4)] }));
-  game.start();
-  game.frame(820);
+  game.key('Enter');
+  assert.deepEqual(game.warningCells(), [cell(1, 3)]);
+  assert.equal(game.at('enemy-guide').hidden, false);
+  game.frame();
+  game.frame(819);
+  assert.deepEqual(game.warningCells(), [cell(1, 3)]);
+  game.frame(1);
+  assert.deepEqual(game.warningCells(), [cell(1, 2)]);
   game.frame(700);
+  assert.deepEqual(game.warningCells(), [cell(1, 1)]);
+  game.frame(699);
   assert.equal(game.life(), 'ライフ 3 / 3');
-  game.frame(700);
+  assert.deepEqual(game.warningCells(), [cell(1, 1)]);
+  game.frame(1);
+  assert.equal(game.life(), 'ライフ 2 / 3');
+});
+
+test('monsters reserve distinct targets and keep their plans when a chest is removed', () => {
+  const game = harness((floor) => ({ ...fixture(floor), exit: cell(5, 5), monsters: [cell(2, 3), cell(1, 4)] }));
+  game.start();
+  assert.deepEqual(game.warningCells(), [cell(1, 3), cell(1, 5)]);
+  for (const key of ['s', 'd', 'a', 's']) game.key(key);
+  assert.equal(game.text('score-value'), '000100');
+  game.frame(819);
+  assert.deepEqual(game.warningCells(), [cell(1, 3), cell(1, 5)]);
+  assert.equal(game.life(), 'ライフ 3 / 3');
+  game.frame(1);
   assert.equal(game.life(), 'ライフ 2 / 3');
 });
 

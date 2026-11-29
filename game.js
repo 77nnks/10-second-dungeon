@@ -6,6 +6,7 @@
   const INVINCIBILITY = 800;
   const CLEAR_DELAY = 600;
   const COLLAPSE_DELAY = 520;
+  const FIRST_MONSTER_DELAY = 820;
   const RECORDS_KEY = '10-second-dungeon:records';
   const SOUND_KEY = '10-second-dungeon:sound';
   const KEY_DIRECTIONS = new Map([
@@ -19,7 +20,7 @@
     highScore: byId('title-high-score'), bestFloor: byId('title-best-floor'),
     board: byId('dungeon-canvas'), floor: byId('floor-value'), score: byId('score-value'),
     life: byId('life-value'), time: byId('time-value'), timer: byId('timer'), fill: byId('timer-fill'),
-    chests: byId('chest-value'), exitStatus: byId('exit-status'), exit: byId('exit-value'),
+    chests: byId('chest-value'), exitStatus: byId('exit-status'), exit: byId('exit-value'), enemyGuide: byId('enemy-guide'),
     overlay: byId('floor-overlay'), clearPoints: byId('clear-points'), clearTimeBonus: byId('clear-time-bonus'),
     resultHeading: byId('result-title'), reason: byId('result-reason'), record: byId('new-record'),
     finalScore: byId('result-score'), finalFloor: byId('result-floor'),
@@ -40,6 +41,7 @@
   let map;
   let player;
   let monsters;
+  let monsterTargets;
   let traps;
   let chests;
   let particles = [];
@@ -47,6 +49,7 @@
   let clearUntil;
   let collapseStarted;
   let resultAt;
+  let monsterWarningAt;
   let nextMonsterAt;
   let nextMoveAt;
   let lastTimeText;
@@ -120,6 +123,8 @@
     monsters = [...map.monsters];
     traps = new Set(map.traps);
     chests = new Map(map.chests.map((chest) => [chest.cell, chest]));
+    monsterTargets = planMonsterMoves();
+    ui.enemyGuide.hidden = monsters.length === 0;
     particles = [];
     deadline = null;
     nextMoveAt = 0;
@@ -249,13 +254,24 @@
     if (next === map.exit && chests.size < map.chests.length) clearFloor(now);
   }
 
-  function moveMonsters(now) {
-    for (let i = 0; i < monsters.length; i++) {
-      const destinations = adjacent(monsters[i], map.size).filter((cell) => (
-        !map.walls[cell] && !traps.has(cell) && !chests.has(cell) && cell !== map.exit && !monsters.includes(cell)
+  function planMonsterMoves() {
+    // Reserve current cells as well as destinations so the shown moves can all happen together.
+    const reserved = new Set(monsters);
+    return monsters.map((from) => {
+      const options = adjacent(from, map.size).filter((cell) => (
+        !map.walls[cell] && !traps.has(cell) && !chests.has(cell) && cell !== map.exit && !reserved.has(cell)
       ));
-      if (destinations.length) monsters[i] = destinations[Math.floor(Math.random() * destinations.length)];
-    }
+      if (!options.length) return from;
+      const target = options[Math.floor(Math.random() * options.length)];
+      reserved.add(target);
+      return target;
+    });
+  }
+
+  function moveMonsters(now) {
+    monsters = monsterTargets;
+    monsterTargets = planMonsterMoves();
+    monsterWarningAt = now;
     nextMonsterAt = now + (run.floor < 6 ? 700 : run.floor < 10 ? 595 : 520);
   }
 
@@ -265,7 +281,8 @@
     if (state === 'play') {
       if (deadline === null) {
         deadline = now + FLOOR_TIME;
-        nextMonsterAt = now + 820;
+        monsterWarningAt = now;
+        nextMonsterAt = now + FIRST_MONSTER_DELAY;
       }
       if (now >= deadline) {
         endRun('timeout', now);
@@ -500,10 +517,9 @@
     pixelSprite(ctx, x, y, scale, ghost, ghostColors);
   }
 
-  function paintChest(ctx, x, y, rare, scale = 1) {
+  function paintChest(ctx, x, y, rare) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(scale, scale);
     glow(ctx, 16, 19, 22, rare ? '#d497ed69' : '#f5a64872', rare ? '#a767cf2c' : '#db8a272e');
     rect(ctx, '#170e1e', 3, 10, 26, 16);
     rect(ctx, '#170e1e', 6, 7, 20, 21);
@@ -520,10 +536,9 @@
     ctx.restore();
   }
 
-  function paintExit(ctx, x, y, open, scale = 1) {
+  function paintExit(ctx, x, y, open) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(scale, scale);
     if (open) glow(ctx, 16, 18, 29, '#50efb85e', '#30c49729');
     rect(ctx, '#110d1b', 4, 9, 24, 21);
     rect(ctx, '#110d1b', 8, 5, 16, 8);
@@ -554,6 +569,39 @@
       rect(ctx, '#f58b8a', x + offset + 1, y + 11, 2, 3);
       rect(ctx, '#f27780', x + offset, y + 14, 4, 4);
       rect(ctx, '#c95067', x + offset, y + 18, 5, 3);
+    }
+  }
+
+  function paintMonsterWarnings(now) {
+    const progress = deadline === null ? 0 : Math.min(1, (now - monsterWarningAt) / (nextMonsterAt - monsterWarningAt));
+    for (let i = 0; i < monsters.length; i++) {
+      if (monsterTargets[i] === monsters[i]) continue;
+      const [x, y] = cellOrigin(monsterTargets[i], map.size);
+      const mark = '#e5a4f5';
+      rect(context, '#b85cd13d', x + 2, y + 2, 28, 28);
+      for (const [cornerX, cornerY] of [[2, 2], [23, 2], [2, 28], [23, 28]]) {
+        rect(context, mark, x + cornerX, y + cornerY, 7, 2);
+        rect(context, mark, x + (cornerX === 2 ? 2 : 28), y + (cornerY === 2 ? 2 : 23), 2, 7);
+      }
+      rect(context, '#3b2455', x + 7, y + 25, 18, 2);
+      rect(context, '#f7c3ff', x + 7, y + 25, Math.floor(18 * progress), 2);
+    }
+  }
+
+  function paintMonsterArrows() {
+    for (let i = 0; i < monsters.length; i++) {
+      if (monsterTargets[i] === monsters[i]) continue;
+      const [x, y] = cellOrigin(monsters[i], map.size);
+      const [targetX, targetY] = cellOrigin(monsterTargets[i], map.size);
+      context.save();
+      context.translate(x + 16, y + 16);
+      context.rotate(Math.atan2(targetY - y, targetX - x));
+      rect(context, '#201327', 7, -5, 9, 10);
+      rect(context, '#f7c3ff', 8, -1, 5, 2);
+      rect(context, '#f7c3ff', 11, -3, 2, 6);
+      rect(context, '#f7c3ff', 13, -2, 2, 4);
+      rect(context, '#f7c3ff', 15, -1, 1, 2);
+      context.restore();
     }
   }
 
@@ -603,6 +651,7 @@
     context.save();
     if (shake) context.translate(Math.round(Math.sin(now / 24) * 2), Math.round(Math.cos(now / 30) * 2));
     context.drawImage(terrain, 0, 0);
+    if (state === 'play') paintMonsterWarnings(now);
     for (const cell of traps) paintTrap(context, ...cellOrigin(cell, map.size));
     paintExit(context, ...cellOrigin(map.exit, map.size), chests.size < map.chests.length);
     for (const { cell, rare } of chests.values()) paintChest(context, ...cellOrigin(cell, map.size), rare);
@@ -613,68 +662,12 @@
     const [x, y] = cellOrigin(player.cell, map.size);
     if (now < player.invincibleUntil) rect(context, '#ff70834a', x + 2, y + 2, 28, 28);
     paintAdventurer(context, x + 1, y, 2, player.facing);
+    if (state === 'play') paintMonsterArrows();
     paintParticles(now);
     context.restore();
     if (collapsing) paintCollapse(now);
   }
 
-  function paintTitle() {
-    const canvas = byId('title-art');
-    const ctx = canvas.getContext('2d');
-    const scene = [
-      '##################', '######.......#####', '####...........###', '####.##...##...###',
-      '###..............#', '##............##.#', '#...#............#', '#...#............#',
-      '#........#.......#', '#.##...........#.#', '#......#.........#', '###.......##.....#',
-      '#####............#', '##################',
-    ];
-    for (let y = 0; y < scene.length; y++) {
-      for (let x = 0; x < scene[y].length; x++) {
-        paintTile(ctx, x * TILE, y * TILE, x, y, scene[y][x] === '#', scene[y + 1]?.[x] === '#');
-      }
-    }
-
-    const shade = ctx.createRadialGradient(336, 225, 82, 325, 225, 355);
-    shade.addColorStop(0, '#110b1800');
-    shade.addColorStop(.5, '#170f255c');
-    shade.addColorStop(1, '#100b15f2');
-    rect(ctx, shade, 0, 0, canvas.width, canvas.height);
-
-    ctx.globalCompositeOperation = 'screen';
-    glow(ctx, 375, 216, 192, '#d27b3e39', '#d8844218');
-    glow(ctx, 437, 119, 104, '#4eb99b45', '#379e7c23');
-    glow(ctx, 185, 180, 85, '#aa62cb42', '#9d58b421');
-    ctx.globalCompositeOperation = 'source-over';
-
-    paintExit(ctx, 405, 82, true, 1.65);
-    paintChest(ctx, 349, 197, false, 1.55);
-    paintChest(ctx, 458, 316, true, 1.1);
-    paintTrap(ctx, 448, 224);
-    paintTrap(ctx, 512, 258);
-    paintAdventurer(ctx, 272, 216, 4, 1);
-    paintGhost(ctx, 479, 173, 3);
-
-    for (const [x, y] of [[218, 126], [518, 119], [211, 332]]) {
-      glow(ctx, x, y, 45, '#ffa44c65', '#bd64232a');
-      rect(ctx, '#311e35', x - 3, y - 1, 6, 15);
-      rect(ctx, '#9b5845', x - 1, y + 3, 2, 9);
-      rect(ctx, '#f18e46', x - 4, y - 5, 8, 7);
-      rect(ctx, '#ffe48a', x - 2, y - 7, 4, 7);
-    }
-
-    for (let i = 0; i < 62; i++) {
-      const x = 143 + noise(i, 121) * 4;
-      const y = 43 + noise(i, 97) * 4;
-      const size = i % 7 === 0 ? 3 : 1;
-      rect(ctx, i % 4 === 0 ? '#ffd47dae' : '#a9819e70', x, y, size, size);
-    }
-    for (const [x, y] of [[380, 200], [403, 224], [355, 191], [439, 76], [472, 102], [367, 188]]) {
-      const color = y < 130 ? '#99f6ce' : '#ffe6a4';
-      rect(ctx, color, x - 3, y, 7, 1);
-      rect(ctx, color, x, y - 3, 1, 7);
-    }
-  }
-
   updateSoundButton();
-  paintTitle();
   showTitle();
 })();
