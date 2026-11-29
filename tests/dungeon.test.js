@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { FLOOR_TIME, MOVE_INTERVAL, generate } = require('../dungeon.js');
+const { FLOOR_TIME, MOVE_INTERVAL, generate, dailyDate, dailyRandom } = require('../dungeon.js');
 
 function seededRandom(seed) {
   return () => {
@@ -98,5 +98,19 @@ for (const config of tiers) {
 test('difficulty changes only at the specified boundaries and stays capped', () => {
   for (const [floor, tier] of [[2, 0], [5, 1], [9, 2], [11, 3], [1000, 3]]) {
     verify(generate(floor, seededRandom(floor)), tiers[tier]);
+  }
+});
+
+test('a day and floor identify a repeatable map and adjacent dates use different maps', () => {
+  const before = dailyDate(Date.parse('2026-11-29T14:59:59.999Z'));
+  const after = dailyDate(Date.parse('2026-11-29T15:00:00Z'));
+  assert.equal(before, '2026-11-29');
+  assert.equal(after, '2026-11-30');
+  for (const config of tiers) {
+    const { floor } = config;
+    const map = generate(floor, dailyRandom(before, floor));
+    assert.deepEqual(map, generate(floor, dailyRandom(before, floor)));
+    assert.notDeepEqual(map, generate(floor, dailyRandom(after, floor)));
+    verify(map, config);
   }
 });

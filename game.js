@@ -1,13 +1,14 @@
 (() => {
   'use strict';
 
-  const { DIRECTIONS, MOVE_INTERVAL, FLOOR_TIME, adjacent, generate } = window.Dungeon;
+  const { DIRECTIONS, MOVE_INTERVAL, FLOOR_TIME, adjacent, generate, dailyDate, dailyRandom } = window.Dungeon;
   const TILE = 32;
   const INVINCIBILITY = 800;
   const CLEAR_DELAY = 600;
   const COLLAPSE_DELAY = 520;
   const FIRST_MONSTER_DELAY = 820;
   const RECORDS_KEY = '10-second-dungeon:records';
+  const dailyRecordsKey = (day) => `${RECORDS_KEY}:daily:${day}`;
   const SOUND_KEY = '10-second-dungeon:sound';
   const KEY_DIRECTIONS = new Map([
     ['ArrowUp', 0], ['w', 0], ['ArrowLeft', 1], ['a', 1],
@@ -16,14 +17,16 @@
   const byId = (id) => document.getElementById(id);
   const ui = {
     title: byId('title-screen'), play: byId('play-screen'), result: byId('result-screen'),
-    start: byId('start-button'), retry: byId('retry-button'), back: byId('title-button'),
-    highScore: byId('title-high-score'), bestFloor: byId('title-best-floor'),
-    board: byId('dungeon-canvas'), floor: byId('floor-value'), score: byId('score-value'),
+    start: byId('start-button'), daily: byId('daily-button'), retry: byId('retry-button'), back: byId('title-button'),
+    highScore: byId('title-high-score'), bestFloor: byId('title-best-floor'), dailyBest: byId('title-daily-score'),
+    board: byId('dungeon-canvas'), floor: byId('floor-value'), score: byId('score-value'), scoreLabel: byId('play-score-label'),
     life: byId('life-value'), time: byId('time-value'), timer: byId('timer'), fill: byId('timer-fill'),
-    chests: byId('chest-value'), exitStatus: byId('exit-status'), exit: byId('exit-value'), enemyGuide: byId('enemy-guide'),
+    chests: byId('chest-value'), exitStatus: byId('exit-status'), exit: byId('exit-value'), goal: byId('goal-value'),
+    enemyGuide: byId('enemy-guide'),
     overlay: byId('floor-overlay'), clearPoints: byId('clear-points'), clearTimeBonus: byId('clear-time-bonus'),
     resultHeading: byId('result-title'), reason: byId('result-reason'), record: byId('new-record'),
-    finalScore: byId('result-score'), finalFloor: byId('result-floor'),
+    finalScore: byId('result-score'), finalFloor: byId('result-floor'), resultMode: byId('result-mode'),
+    resultBest: byId('result-high-score'), resultBestLabel: byId('result-best-label'),
     finalChests: byId('result-chests'), finalClears: byId('result-clears'),
     sound: byId('sound-button'), soundLabel: byId('sound-label'),
   };
@@ -33,7 +36,9 @@
   const terrainContext = terrain.getContext('2d');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const directionButtons = Array.from(document.querySelectorAll('[data-direction]'));
+  const keyboardHints = Array.from(document.querySelectorAll('[data-key-direction]'));
   const held = new Map();
+  const recordsCache = new Map();
   const AudioEngine = window.AudioContext || window.webkitAudioContext;
 
   let state = 'title';
@@ -53,9 +58,9 @@
   let nextMonsterAt;
   let nextMoveAt;
   let lastTimeText;
+  let titleRefresh;
   let audioContext;
   let soundOn = Boolean(AudioEngine && readStorage(SOUND_KEY) === 'on');
-  let records = readRecords();
 
   function readStorage(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -65,9 +70,9 @@
     try { localStorage.setItem(key, value); } catch { /* Records stay available in this tab. */ }
   }
 
-  function readRecords() {
+  function readRecords(key) {
     try {
-      const saved = JSON.parse(readStorage(RECORDS_KEY));
+      const saved = JSON.parse(readStorage(key));
       const normalize = (value) => Number.isSafeInteger(value) && value > 0 ? value : 0;
       return { score: normalize(saved?.score), floor: normalize(saved?.floor) };
     } catch {
@@ -75,15 +80,21 @@
     }
   }
 
-  function mergeRecords(saved) {
-    records = { score: Math.max(records.score, saved.score), floor: Math.max(records.floor, saved.floor) };
+  function loadRecords(key) {
+    const saved = readRecords(key);
+    const cached = recordsCache.get(key) ?? saved;
+    const records = { score: Math.max(cached.score, saved.score), floor: Math.max(cached.floor, saved.floor) };
+    recordsCache.set(key, records);
+    return records;
   }
 
   function saveRecords() {
-    mergeRecords(readRecords());
+    const { recordKey } = run;
+    const records = loadRecords(recordKey);
     if (run.score <= records.score && run.floor <= records.floor) return;
-    mergeRecords(run);
-    writeStorage(RECORDS_KEY, JSON.stringify(records));
+    const updated = { score: Math.max(run.score, records.score), floor: Math.max(run.floor, records.floor) };
+    recordsCache.set(recordKey, updated);
+    writeStorage(recordKey, JSON.stringify(updated));
   }
 
   const formatScore = (score) => String(score).padStart(6, '0');
@@ -96,21 +107,34 @@
     window.scrollTo(0, 0);
   }
 
-  function showTitle(focus = false) {
-    state = 'title';
-    mergeRecords(readRecords());
+  function renderTitleRecords() {
+    const now = Date.now();
+    const day = dailyDate(now);
+    const records = loadRecords(RECORDS_KEY);
+    const daily = loadRecords(dailyRecordsKey(day));
     ui.highScore.textContent = formatScore(records.score);
     ui.bestFloor.textContent = records.floor ? `${records.floor}F` : '—';
+    ui.dailyBest.textContent = daily.floor ? formatScore(daily.score) : '—';
+    clearTimeout(titleRefresh);
+    const nextDay = Date.parse(`${day}T00:00:00+09:00`) + 86_400_000;
+    titleRefresh = setTimeout(renderTitleRecords, nextDay - now);
+  }
+
+  function showTitle(focus = false) {
+    state = 'title';
+    renderTitleRecords();
     setScreen('title');
     if (focus) ui.start.focus({ preventScroll: true });
   }
 
-  function startRun() {
+  function startRun(day = null) {
     if (state !== 'title' && (state !== 'over' || ui.result.hidden)) return;
-    mergeRecords(readRecords());
-    run = { floor: 1, score: 0, life: 3, totalChests: 0, clears: 0, openingRecords: { ...records } };
+    clearTimeout(titleRefresh);
+    const recordKey = day ? dailyRecordsKey(day) : RECORDS_KEY;
+    run = { day, recordKey, floor: 1, score: 0, life: 3, totalChests: 0, clears: 0, openingRecords: loadRecords(recordKey) };
     collapseStarted = null;
     resultAt = null;
+    ui.scoreLabel.textContent = day ? '日替わりスコア' : 'スコア';
     setScreen('play');
     prepareFloor();
     playSound('start');
@@ -118,7 +142,7 @@
   }
 
   function prepareFloor() {
-    map = generate(run.floor);
+    map = generate(run.floor, run.day ? dailyRandom(run.day, run.floor) : undefined);
     player = { cell: map.start, facing: 1, invincibleUntil: 0, damagedAt: -Infinity };
     monsters = [...map.monsters];
     traps = new Set(map.traps);
@@ -152,6 +176,7 @@
     ui.chests.textContent = `${collected} / ${map.chests.length}`;
     const exitLabel = collected ? '解放済み' : '施錠中';
     if (ui.exit.textContent !== exitLabel) ui.exit.textContent = exitLabel;
+    ui.goal.textContent = collected ? '緑に光る出口を目指せ' : '宝箱を拾うと開く';
     ui.exitStatus.classList.toggle('open', collected > 0);
   }
 
@@ -202,13 +227,18 @@
 
   function showResult() {
     resultAt = null;
+    const records = loadRecords(run.recordKey);
     ui.reason.textContent = run.reason === 'timeout' ? '時間切れ。ダンジョンが崩壊した。' : 'ライフが尽きた。';
     ui.finalScore.textContent = formatScore(run.score);
+    ui.resultBest.textContent = formatScore(records.score);
+    ui.resultBestLabel.textContent = run.day ? '日替わりベスト' : 'ハイスコア';
+    ui.resultMode.textContent = run.day ? `今日のダンジョン · ${run.day.replaceAll('-', '/')}` : '';
+    ui.resultMode.hidden = !run.day;
     ui.finalFloor.textContent = `${run.floor}F`;
     ui.finalChests.textContent = points(run.totalChests);
     ui.finalClears.textContent = points(run.clears);
     const updated = [];
-    if (run.score > run.openingRecords.score && run.score === records.score) updated.push('ハイスコア更新');
+    if (run.score > run.openingRecords.score && run.score === records.score) updated.push(run.day ? '日替わりベスト更新' : 'ハイスコア更新');
     if (run.floor > run.openingRecords.floor && run.floor === records.floor) updated.push('最高到達フロア更新');
     ui.record.textContent = updated.join(' ／ ');
     ui.record.hidden = updated.length === 0;
@@ -316,6 +346,7 @@
   function syncDirectionButtons() {
     const direction = latestDirection();
     directionButtons.forEach((button) => button.classList.toggle('pressed', Number(button.dataset.direction) === direction));
+    keyboardHints.forEach((key) => key.classList.toggle('pressed', Number(key.dataset.keyDirection) === direction));
   }
 
   function press(source, direction) {
@@ -341,9 +372,9 @@
   window.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (event.key === 'Enter' && (state === 'title' || !ui.result.hidden)) {
-      if (event.target === ui.sound || event.target === ui.back) return;
+      if (event.target === ui.sound || event.target === ui.back || event.target === ui.daily) return;
       event.preventDefault();
-      if (!event.repeat) startRun();
+      if (!event.repeat) startRun(state === 'title' ? null : run.day);
       return;
     }
     const direction = KEY_DIRECTIONS.get(event.key.length === 1 ? event.key.toLowerCase() : event.key);
@@ -353,6 +384,7 @@
   });
   window.addEventListener('keyup', (event) => release(`key:${event.code || event.key}`));
   window.addEventListener('blur', clearHeld);
+  window.addEventListener('focus', () => { if (state === 'title') renderTitleRecords(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeld(); });
 
   for (const button of directionButtons) {
@@ -412,8 +444,9 @@
     }
   }
 
-  ui.start.addEventListener('click', startRun);
-  ui.retry.addEventListener('click', startRun);
+  ui.start.addEventListener('click', () => startRun());
+  ui.daily.addEventListener('click', () => startRun(dailyDate(Date.now())));
+  ui.retry.addEventListener('click', () => startRun(run.day));
   ui.back.addEventListener('click', () => showTitle(true));
   ui.sound.addEventListener('click', () => {
     soundOn = !soundOn;
@@ -539,7 +572,16 @@
   function paintExit(ctx, x, y, open) {
     ctx.save();
     ctx.translate(x, y);
-    if (open) glow(ctx, 16, 18, 29, '#50efb85e', '#30c49729');
+    if (open) {
+      glow(ctx, 16, 18, 29, '#50efb877', '#30c49731');
+      for (const corner of [2, 24]) {
+        rect(ctx, '#8cf2c6', corner, 2, 6, 1);
+        rect(ctx, '#8cf2c6', corner, 29, 6, 1);
+        const edge = corner === 2 ? 2 : 29;
+        rect(ctx, '#8cf2c6', edge, 3, 1, 4);
+        rect(ctx, '#8cf2c6', edge, 25, 1, 4);
+      }
+    }
     rect(ctx, '#110d1b', 4, 9, 24, 21);
     rect(ctx, '#110d1b', 8, 5, 16, 8);
     rect(ctx, open ? '#3f8f79' : '#6d537f', 5, 9, 22, 19);

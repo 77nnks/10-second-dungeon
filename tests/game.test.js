@@ -34,9 +34,14 @@ function harness(generate = fixture, storage = new Map()) {
   function element() {
     const handlers = new Map();
     const attributes = new Map();
+    const classes = new Set();
     return {
       textContent: '', hidden: false, style: {}, children: [], dataset: {},
-      classList: { toggle: noOp }, focus: noOp, setPointerCapture: noOp,
+      classList: {
+        toggle: (name, active) => active ? classes.add(name) : classes.delete(name),
+        contains: (name) => classes.has(name),
+      },
+      focus: noOp, setPointerCapture: noOp,
       getContext: () => context,
       setAttribute: (name, value) => attributes.set(name, value),
       getAttribute: (name) => attributes.get(name),
@@ -52,20 +57,29 @@ function harness(generate = fixture, storage = new Map()) {
   };
   at('life-value').children = [element(), element(), element()];
   const buttons = Array.from({ length: 4 }, (_, direction) => Object.assign(element(), { dataset: { direction } }));
+  const keyboardHints = Array.from({ length: 8 }, (_, i) => Object.assign(element(), { dataset: { keyDirection: i % 4 } }));
   const window = Object.assign(element(), {
     Dungeon: { ...dungeon, generate }, matchMedia: () => ({ matches: false }), scrollTo: noOp,
   });
   const document = Object.assign(element(), {
-    getElementById: at, createElement: element, querySelectorAll: () => buttons,
+    getElementById: at, createElement: element,
+    querySelectorAll: (selector) => selector === '[data-direction]' ? buttons : keyboardHints,
   });
   const math = Object.create(Math);
   math.random = () => 0;
   let now = 1000;
+  let wallTime = Date.parse('2026-11-29T14:59:59Z');
+  let titleTimer;
   let pending;
+  class WallDate extends Date {
+    static now() { return wallTime; }
+  }
   vm.runInNewContext(source, {
-    Math: math, window, document, performance: { now: () => now },
+    Math: math, Date: WallDate, window, document, performance: { now: () => now },
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     requestAnimationFrame: (next) => { pending = next; },
+    setTimeout: (callback, delay) => { titleTimer = { callback, at: wallTime + delay }; return titleTimer; },
+    clearTimeout: (id) => { if (id === titleTimer) titleTimer = null; },
   });
 
   function frame(elapsed = 0) {
@@ -80,7 +94,12 @@ function harness(generate = fixture, storage = new Map()) {
   }
   return {
     at, frame, key, window, buttons, storage, warningCells: () => [...warningCells],
+    activeKeys: () => keyboardHints.filter((key) => key.classList.contains('pressed')).map((key) => key.dataset.keyDirection),
     start: () => { key('Enter'); frame(); },
+    advanceWallTime: (elapsed) => {
+      wallTime += elapsed;
+      if (titleTimer && wallTime >= titleTimer.at) titleTimer.callback();
+    },
     advanceWithoutFrame: (elapsed) => { now += elapsed; },
     text: (id) => at(id).textContent,
     life: () => at('life-value').getAttribute('aria-label'),
@@ -94,10 +113,12 @@ test('walls, exit lock, unique collection, exact clear bonus and 10-second reset
   game.key('ArrowDown'); // Locked exit.
   assert.equal(game.text('score-value'), '000000');
   assert.equal(game.text('exit-value'), '施錠中');
+  assert.equal(game.text('goal-value'), '宝箱を拾うと開く');
   assert.ok(game.at('floor-overlay').hidden);
   game.key('d');
   assert.equal(game.text('score-value'), '000100');
   assert.equal(game.text('exit-value'), '解放済み');
+  assert.equal(game.text('goal-value'), '緑に光る出口を目指せ');
   game.key('d');
   game.key('a'); // The first chest has already been collected.
   assert.equal(game.text('score-value'), '000100');
@@ -144,6 +165,19 @@ test('pointer repeat, capture loss, and blur clear held input', () => {
   assert.ok(game.at('floor-overlay').hidden);
   game.key('a');
   assert.equal(game.at('floor-overlay').hidden, false);
+});
+
+test('both keyboard diagrams show the active direction and clear on blur', () => {
+  const game = harness();
+  game.start();
+  game.window.emit('keydown', { key: 'd' });
+  assert.deepEqual(game.activeKeys(), [3, 3]);
+  game.window.emit('keydown', { key: 'ArrowUp' });
+  assert.deepEqual(game.activeKeys(), [0, 0]);
+  game.window.emit('keyup', { key: 'ArrowUp' });
+  assert.deepEqual(game.activeKeys(), [3, 3]);
+  game.window.emit('blur');
+  assert.deepEqual(game.activeKeys(), []);
 });
 
 test('trap invulnerability, carried life, and fatal contact', () => {
@@ -225,4 +259,46 @@ test('an input at the deadline cannot score, restart resets the run, and records
   const reopened = harness(fixture, game.storage);
   assert.equal(reopened.text('title-high-score'), '000800');
   assert.equal(reopened.text('title-best-floor'), '2F');
+});
+
+test('daily runs retry the same date, keep independent records, and roll over at JST midnight', () => {
+  const seeds = [];
+  const storage = new Map([[recordsKey, JSON.stringify({ score: 4321, floor: 8 })]]);
+  const game = harness((floor, random) => {
+    seeds.push([floor, random?.()]);
+    return fixture(floor);
+  }, storage);
+  const yesterday = `${recordsKey}:daily:2026-11-29`;
+  const today = `${recordsKey}:daily:2026-11-30`;
+  const advanceToResult = () => { game.frame(10_000); game.frame(520); };
+
+  game.at('daily-button').emit('click');
+  game.frame();
+  assert.equal(game.text('play-score-label'), '日替わりスコア');
+  for (const key of ['s', 'd']) game.key(key);
+  advanceToResult();
+  assert.equal(game.text('result-high-score'), '000100');
+  assert.match(game.text('result-mode'), /2026\/11\/29/);
+  assert.deepEqual(JSON.parse(storage.get(yesterday)), { score: 100, floor: 1 });
+  assert.deepEqual(JSON.parse(storage.get(recordsKey)), { score: 4321, floor: 8 });
+
+  game.advanceWallTime(2000);
+  game.start(); // Enter from results retries the map that was just played.
+  assert.deepEqual(seeds[1], seeds[0]);
+  advanceToResult();
+  game.at('title-button').emit('click');
+  assert.equal(game.text('title-daily-score'), '—');
+  assert.equal(game.text('title-high-score'), '004321');
+  game.at('daily-button').emit('click');
+  game.frame();
+  assert.notDeepEqual(seeds[2], seeds[0]);
+  assert.deepEqual(JSON.parse(storage.get(today)), { score: 0, floor: 1 });
+});
+
+test('the title refreshes the daily best if it stays open across midnight', () => {
+  const storage = new Map([[`${recordsKey}:daily:2026-11-29`, JSON.stringify({ score: 300, floor: 1 })]]);
+  const game = harness(fixture, storage);
+  assert.equal(game.text('title-daily-score'), '000300');
+  game.advanceWallTime(1000);
+  assert.equal(game.text('title-daily-score'), '—');
 });

@@ -147,7 +147,19 @@
     return fallback(config);
   }
 
-  const api = { DIRECTIONS, MOVE_INTERVAL, FLOOR_TIME, difficulty, adjacent, search, chestRoutes, generate };
+  function dailyDate(timestamp) {
+    return new Date(timestamp + 9 * 3_600_000).toISOString().slice(0, 10);
+  }
+
+  function dailyRandom(day, floor) {
+    let seed = (Number(day.replaceAll('-', '')) ^ Math.imul(floor, 0x9e3779b1)) >>> 0;
+    return () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x1_0000_0000;
+    };
+  }
+
+  const api = { DIRECTIONS, MOVE_INTERVAL, FLOOR_TIME, difficulty, adjacent, search, chestRoutes, generate, dailyDate, dailyRandom };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else window.Dungeon = api;
 })();

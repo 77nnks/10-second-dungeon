@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#100e16">
-  <meta name="description" content="宝箱を奪い、10秒で脱出。PCとスマートフォンで遊べるダンジョン探索ゲーム。">
+  <meta name="theme-color" content="#100d16">
+  <meta name="description" content="宝箱を奪い、10秒で脱出。矢印キーとWASDで遊べるダンジョン探索ゲーム。">
   <title>10秒ダンジョン | 10 SECOND DUNGEON</title>
   <link rel="stylesheet" href="style.css">
   <script src="dungeon.js" defer></script>
@@ -21,54 +21,59 @@
       <section id="title-screen" aria-labelledby="game-title">
         <div class="hero">
           <div class="hero-copy">
-            <p class="eyebrow"><span aria-hidden="true"></span> タイムアタック・ダンジョン探索</p>
-            <h1 id="game-title"><span>10<span class="seconds-letter">秒</span></span><br>ダンジョン</h1>
-            <p class="tagline">考えろ。走れ。奪え。<br>残された時間は<strong>10秒</strong>。</p>
+            <h1 id="game-title"><span class="title-time">10<span>秒</span></span><span class="title-name">ダンジョン</span></h1>
+            <p class="tagline">考えろ。走れ。奪え。<br><strong>残された時間は10秒。</strong></p>
             <div class="start-row">
-              <button id="start-button" class="primary-button" type="button">START <span class="play-mark" aria-hidden="true"></span></button>
-              <span class="enter-hint"><kbd>Enter</kbd> で開始</span>
+              <button id="start-button" class="primary-button" type="button" aria-keyshortcuts="Enter">START <kbd class="action-key" aria-hidden="true">Enter</kbd></button>
+              <button id="daily-button" class="secondary-button daily-button" type="button"><span class="calendar-icon" aria-hidden="true"></span>今日のダンジョン</button>
             </div>
+            <dl class="records">
+              <div><dt>ハイスコア</dt><dd id="title-high-score">000000</dd></div>
+              <div><dt>最高到達フロア</dt><dd id="title-best-floor">—</dd></div>
+              <div><dt>今日のベスト</dt><dd id="title-daily-score">—</dd></div>
+            </dl>
           </div>
           <div class="hero-art" aria-hidden="true">
             <img src="assets/opening.webp" width="1536" height="1024" alt="" fetchpriority="high">
-            <span class="art-corner corner-top"></span><span class="art-corner corner-bottom"></span>
           </div>
         </div>
 
         <div class="title-details">
-          <section class="detail-panel records-panel" aria-labelledby="records-title">
-            <h2 id="records-title"><span class="detail-icon gem-icon" aria-hidden="true"></span>記録</h2>
-            <dl class="records">
-              <div><dt>ハイスコア</dt><dd id="title-high-score">000000</dd></div>
-              <div><dt>最高到達フロア</dt><dd id="title-best-floor">—</dd></div>
-            </dl>
-          </section>
           <section class="detail-panel" aria-labelledby="controls-title">
             <h2 id="controls-title"><span class="detail-icon keys-icon" aria-hidden="true"></span>操作方法</h2>
-            <p><kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd> <kbd>→</kbd> <span class="key-or">/</span> <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></p>
-            <p>スマートフォンは画面の方向ボタンで移動。</p>
+            <p class="key-guide"><span><kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd> <kbd>→</kbd></span><span class="key-or">/</span><span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span></p>
+            <p>移動キーを押し続けると連続で進める。</p>
           </section>
           <section class="detail-panel" aria-labelledby="rules-title">
-            <h2 id="rules-title"><span class="detail-icon door-icon" aria-hidden="true"></span>脱出のルール</h2>
-            <p>宝箱を1つ取ると出口が開く。<br>罠や敵をかわして、10秒以内に脱出しよう。</p>
+            <h2 id="rules-title"><span class="detail-icon door-icon" aria-hidden="true"></span>脱出条件</h2>
+            <p>宝箱を1つ拾うと出口が開く。紫の枠で予告される敵の移動先を避けよう。</p>
+            <p>今日のダンジョンは日本時間の0時に切り替わる。</p>
           </section>
         </div>
       </section>
 
       <section id="play-screen" class="play-layout" aria-label="プレイ画面" hidden>
-        <div class="hud">
-          <div class="hud-row">
-            <div class="hud-stat floor-stat"><span class="stat-label">フロア</span><strong id="floor-value">1F</strong></div>
-            <div class="hud-stat score-stat"><span class="stat-label">スコア</span><strong id="score-value">000000</strong></div>
-            <div class="hud-stat life-stat"><span class="stat-label">ライフ</span><div id="life-value" class="hearts" role="img" aria-label="ライフ 3 / 3"><span></span><span></span><span></span></div></div>
-          </div>
-          <div class="timer" id="timer">
-            <div class="timer-text"><span class="stat-label">残り時間</span><strong><span id="time-value">10.0</span><small>秒</small></strong></div>
-            <div class="timer-track"><div id="timer-fill" class="timer-fill"></div></div>
-          </div>
-        </div>
-
         <div class="game-area">
+          <div class="hud">
+            <div class="hud-stat floor-stat"><span class="stat-label">フロア</span><strong id="floor-value">1F</strong></div>
+            <div class="hud-stat life-stat"><span class="stat-label">ライフ</span><div id="life-value" class="hearts" role="img" aria-label="ライフ 3 / 3"><span></span><span></span><span></span></div></div>
+            <div class="hud-stat score-stat"><span class="stat-label" id="play-score-label">スコア</span><strong id="score-value">000000</strong></div>
+          </div>
+
+          <div class="timer" id="timer" role="timer" aria-labelledby="timer-label">
+            <div class="timer-text"><span id="timer-label"><span class="clock-icon" aria-hidden="true"></span>残り時間</span><span class="timer-urgent" aria-hidden="true">崩落間近</span><strong><span id="time-value">10.0</span><small>秒</small></strong></div>
+            <div class="timer-track" aria-hidden="true"><div id="timer-fill" class="timer-fill"></div></div>
+          </div>
+
+          <div class="mission-panel" role="group" aria-label="脱出条件">
+            <div class="mission-row" id="exit-status">
+              <span class="mission-icon lock-icon" aria-hidden="true"></span>
+              <div class="exit-description"><span>出口</span><strong id="exit-value" role="status">施錠中</strong></div>
+              <p id="goal-value">宝箱を拾うと開く</p>
+            </div>
+            <div class="mission-row loot-row"><span class="mission-icon chest-icon" aria-hidden="true"></span><span>宝箱</span><strong id="chest-value">0 / 1</strong></div>
+          </div>
+
           <div class="board-frame" id="board-frame">
             <canvas id="dungeon-canvas" width="224" height="224" role="img" aria-label="ダンジョンのマップ"></canvas>
             <div class="floor-overlay" id="floor-overlay" role="status" hidden>
@@ -80,22 +85,30 @@
             </div>
           </div>
 
-          <aside class="play-side">
-            <div class="mission-panel">
-              <div class="mission-row"><span class="mission-icon chest-icon" aria-hidden="true"></span><span>宝箱</span><strong id="chest-value">0 / 1</strong></div>
-              <div class="mission-row" id="exit-status"><span class="mission-icon lock-icon" aria-hidden="true"></span><span>出口</span><strong id="exit-value" role="status">施錠中</strong></div>
-            </div>
-            <div class="movement-panel">
-              <p class="enemy-guide" id="enemy-guide" hidden><span aria-hidden="true"></span>敵の移動先</p>
-              <div class="dpad" aria-label="移動ボタン">
-                <button type="button" class="direction up" data-direction="0" aria-label="上に移動">▲</button>
-                <button type="button" class="direction left" data-direction="1" aria-label="左に移動">◀</button>
-                <span class="dpad-center" aria-hidden="true"><span></span></span>
-                <button type="button" class="direction down" data-direction="2" aria-label="下に移動">▼</button>
-                <button type="button" class="direction right" data-direction="3" aria-label="右に移動">▶</button>
+          <div class="movement-panel">
+            <div class="keyboard-controls">
+              <h2>移動キー</h2>
+              <div class="keyboard-layouts" role="group" aria-label="移動はWASDまたは矢印キー">
+                <div class="keyboard-keys" aria-hidden="true">
+                  <kbd class="up" data-key-direction="0">W</kbd><kbd class="left" data-key-direction="1">A</kbd>
+                  <kbd class="down" data-key-direction="2">S</kbd><kbd class="right" data-key-direction="3">D</kbd>
+                </div>
+                <div class="keyboard-keys" aria-hidden="true">
+                  <kbd class="up" data-key-direction="0">↑</kbd><kbd class="left" data-key-direction="1">←</kbd>
+                  <kbd class="down" data-key-direction="2">↓</kbd><kbd class="right" data-key-direction="3">→</kbd>
+                </div>
               </div>
+              <p>長押しで連続移動</p>
             </div>
-          </aside>
+            <div class="dpad" role="group" aria-label="移動ボタン">
+              <button type="button" class="direction up" data-direction="0" aria-label="上に移動"><span aria-hidden="true"></span></button>
+              <button type="button" class="direction left" data-direction="1" aria-label="左に移動"><span aria-hidden="true"></span></button>
+              <span class="dpad-center" aria-hidden="true"><span></span></span>
+              <button type="button" class="direction down" data-direction="2" aria-label="下に移動"><span aria-hidden="true"></span></button>
+              <button type="button" class="direction right" data-direction="3" aria-label="右に移動"><span aria-hidden="true"></span></button>
+            </div>
+            <p class="enemy-guide" id="enemy-guide" hidden><span aria-hidden="true"></span>敵の予告マス</p>
+          </div>
         </div>
       </section>
 
@@ -104,17 +117,21 @@
           <img src="assets/ending.webp" width="1536" height="1024" alt="" decoding="async" fetchpriority="low">
         </div>
         <div class="result-panel">
-          <p class="result-reason" id="result-reason"></p>
+          <p class="result-mode" id="result-mode" hidden></p>
           <h2 id="result-title" tabindex="-1">GAME OVER</h2>
+          <p class="result-reason" id="result-reason"></p>
+          <div class="result-score">
+            <div><span>最終スコア</span><strong id="result-score">000000</strong></div>
+            <div><span id="result-best-label">ハイスコア</span><strong id="result-high-score">000000</strong></div>
+          </div>
           <span class="new-record" id="new-record" hidden></span>
-          <div class="result-score"><span>最終スコア</span><strong id="result-score">000000</strong></div>
           <dl class="result-stats">
             <div><dt>到達フロア</dt><dd id="result-floor">1F</dd></div>
             <div><dt>回収した宝箱</dt><dd id="result-chests">0</dd></div>
             <div><dt>クリアしたフロア</dt><dd id="result-clears">0</dd></div>
           </dl>
           <div class="result-actions">
-            <button id="retry-button" class="primary-button" type="button">RETRY <span class="play-mark" aria-hidden="true"></span></button>
+            <button id="retry-button" class="primary-button" type="button" aria-keyshortcuts="Enter">RETRY <kbd class="action-key" aria-hidden="true">Enter</kbd></button>
             <button id="title-button" class="secondary-button" type="button">タイトルへ戻る</button>
           </div>
         </div>
