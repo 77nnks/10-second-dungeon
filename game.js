@@ -5,8 +5,18 @@
   const TILE = 32;
   const INVINCIBILITY = 800;
   const CLEAR_DELAY = 600;
+  const AWARD_DELAY = 1250;
+  const SCORE_NOTICE_DELAY = 1900;
   const COLLAPSE_DELAY = 520;
   const FIRST_MONSTER_DELAY = 820;
+  const MEDALS = [
+    { id: 'bronze', label: '銅メダル', floor: 5 },
+    { id: 'silver', label: '銀メダル', floor: 8 },
+    { id: 'gold', label: '金メダル', floor: 12 },
+  ];
+  const CAMPAIGN = { id: 'campaign', label: '本編クリア', floor: 20 };
+  const ESCAPE_GOALS = [...MEDALS, CAMPAIGN];
+  const SCORE_TARGET = 9000;
   const RECORDS_KEY = '10-second-dungeon:records';
   const dailyRecordsKey = (day) => `${RECORDS_KEY}:daily:${day}`;
   const SOUND_KEY = '10-second-dungeon:sound';
@@ -17,15 +27,22 @@
   const byId = (id) => document.getElementById(id);
   const ui = {
     title: byId('title-screen'), play: byId('play-screen'), result: byId('result-screen'),
-    start: byId('start-button'), daily: byId('daily-button'), retry: byId('retry-button'), back: byId('title-button'),
+    start: byId('start-button'), daily: byId('daily-button'), retry: byId('retry-button'),
+    continue: byId('continue-button'), back: byId('title-button'),
     highScore: byId('title-high-score'), bestFloor: byId('title-best-floor'), dailyBest: byId('title-daily-score'),
     board: byId('dungeon-canvas'), floor: byId('floor-value'), score: byId('score-value'), scoreLabel: byId('play-score-label'),
     life: byId('life-value'), time: byId('time-value'), timer: byId('timer'), fill: byId('timer-fill'),
     chests: byId('chest-value'), exitStatus: byId('exit-status'), exit: byId('exit-value'), goal: byId('goal-value'),
     enemyGuide: byId('enemy-guide'),
     overlay: byId('floor-overlay'), clearPoints: byId('clear-points'), clearTimeBonus: byId('clear-time-bonus'),
+    floorAward: byId('floor-award'), floorAwardLabel: byId('floor-award-label'),
+    goalMeter: byId('play-goal-progress'), scoreNotice: byId('score-notice'),
+    titleScoreRemaining: byId('title-score-remaining'), resultScoreRemaining: byId('result-score-remaining'),
     resultHeading: byId('result-title'), reason: byId('result-reason'), record: byId('new-record'),
     finalScore: byId('result-score'), finalFloor: byId('result-floor'), resultMode: byId('result-mode'),
+    resultScoreLabel: byId('result-score-label'), victoryArt: byId('victory-art'), defeatArt: byId('defeat-art'),
+    resultAwards: byId('result-awards'), resultMedal: byId('result-medal'), resultMedalLabel: byId('result-medal-label'),
+    resultCampaign: byId('result-campaign-award'), resultScoreAward: byId('result-score-award'),
     resultBest: byId('result-high-score'), resultBestLabel: byId('result-best-label'),
     finalChests: byId('result-chests'), finalClears: byId('result-clears'),
     sound: byId('sound-button'), soundLabel: byId('sound-label'),
@@ -52,6 +69,7 @@
   let particles = [];
   let deadline;
   let clearUntil;
+  let scoreNoticeUntil;
   let collapseStarted;
   let resultAt;
   let monsterWarningAt;
@@ -74,16 +92,21 @@
     try {
       const saved = JSON.parse(readStorage(key));
       const normalize = (value) => Number.isSafeInteger(value) && value > 0 ? value : 0;
-      return { score: normalize(saved?.score), floor: normalize(saved?.floor) };
+      const floor = normalize(saved?.floor);
+      // Before clears were stored, reaching the next floor was proof of the previous escape.
+      return { score: normalize(saved?.score), floor, clears: Math.max(normalize(saved?.clears), floor - 1) };
     } catch {
-      return { score: 0, floor: 0 };
+      return { score: 0, floor: 0, clears: 0 };
     }
   }
 
   function loadRecords(key) {
     const saved = readRecords(key);
     const cached = recordsCache.get(key) ?? saved;
-    const records = { score: Math.max(cached.score, saved.score), floor: Math.max(cached.floor, saved.floor) };
+    const records = {
+      score: Math.max(cached.score, saved.score), floor: Math.max(cached.floor, saved.floor),
+      clears: Math.max(cached.clears, saved.clears),
+    };
     recordsCache.set(key, records);
     return records;
   }
@@ -91,14 +114,56 @@
   function saveRecords() {
     const { recordKey } = run;
     const records = loadRecords(recordKey);
-    if (run.score <= records.score && run.floor <= records.floor) return;
-    const updated = { score: Math.max(run.score, records.score), floor: Math.max(run.floor, records.floor) };
+    if (run.score <= records.score && run.floor <= records.floor && run.clears <= records.clears) return;
+    const updated = {
+      score: Math.max(run.score, records.score), floor: Math.max(run.floor, records.floor),
+      clears: Math.max(run.clears, records.clears),
+    };
     recordsCache.set(recordKey, updated);
     writeStorage(recordKey, JSON.stringify(updated));
   }
 
   const formatScore = (score) => String(score).padStart(6, '0');
   const points = (score) => score.toLocaleString('ja-JP');
+
+  function renderNextGoal(screen, { clears, score }) {
+    const escape = ESCAPE_GOALS.find((goal) => clears < goal.floor);
+    let title;
+    let detail;
+    let value = 1;
+    let max = 1;
+    if (escape) {
+      title = `${escape.label} · ${escape.floor}階脱出`;
+      detail = `あと${escape.floor - clears}回の脱出`;
+      value = clears;
+      max = escape.floor;
+    } else if (score < SCORE_TARGET) {
+      title = `${points(SCORE_TARGET)}点挑戦`;
+      detail = `あと${points(SCORE_TARGET - score)}点`;
+      value = score;
+      max = SCORE_TARGET;
+    } else {
+      title = '全目標達成';
+      detail = 'さらに深く潜って新記録へ';
+    }
+    byId(`${screen}-next-goal`).textContent = title;
+    byId(`${screen}-goal-remaining`).textContent = detail;
+    if (screen === 'play') {
+      ui.goalMeter.max = max;
+      ui.goalMeter.value = value;
+    }
+  }
+
+  function addScore(amount, now) {
+    const before = run.score;
+    run.score += amount;
+    const reached = before < SCORE_TARGET && run.score >= SCORE_TARGET;
+    if (reached) {
+      scoreNoticeUntil = now + SCORE_NOTICE_DELAY;
+      ui.scoreNotice.hidden = false;
+    }
+    return reached;
+  }
 
   function setScreen(screen) {
     ui.title.hidden = screen !== 'title';
@@ -115,6 +180,13 @@
     ui.highScore.textContent = formatScore(records.score);
     ui.bestFloor.textContent = records.floor ? `${records.floor}F` : '—';
     ui.dailyBest.textContent = daily.floor ? formatScore(daily.score) : '—';
+    renderNextGoal('title', records);
+    for (const goal of ESCAPE_GOALS) {
+      byId(`title-${goal.id}-earned`).hidden = records.clears < goal.floor;
+    }
+    ui.titleScoreRemaining.hidden = records.score >= SCORE_TARGET;
+    if (!ui.titleScoreRemaining.hidden) ui.titleScoreRemaining.textContent = `あと${points(SCORE_TARGET - records.score)}点`;
+    byId('title-score-earned').hidden = records.score < SCORE_TARGET;
     clearTimeout(titleRefresh);
     const nextDay = Date.parse(`${day}T00:00:00+09:00`) + 86_400_000;
     titleRefresh = setTimeout(renderTitleRecords, nextDay - now);
@@ -134,10 +206,23 @@
     run = { day, recordKey, floor: 1, score: 0, life: 3, totalChests: 0, clears: 0, openingRecords: loadRecords(recordKey) };
     collapseStarted = null;
     resultAt = null;
+    ui.scoreNotice.hidden = true;
     ui.scoreLabel.textContent = day ? '日替わりスコア' : 'スコア';
     setScreen('play');
     prepareFloor();
     playSound('start');
+    requestAnimationFrame(frame);
+  }
+
+  function advanceFloor() {
+    run.floor++;
+    prepareFloor();
+  }
+
+  function continueRun() {
+    if (state !== 'victory') return;
+    setScreen('play');
+    advanceFloor();
     requestAnimationFrame(frame);
   }
 
@@ -154,6 +239,7 @@
     nextMoveAt = 0;
     state = 'play';
     ui.overlay.hidden = true;
+    ui.floorAward.hidden = true;
     ui.board.width = terrain.width = map.size * TILE;
     ui.board.height = terrain.height = map.size * TILE;
     ui.board.setAttribute('aria-label', `${run.floor}階のダンジョン。${map.size}×${map.size}マス。`);
@@ -178,6 +264,7 @@
     if (ui.exit.textContent !== exitLabel) ui.exit.textContent = exitLabel;
     ui.goal.textContent = collected ? '緑に光る出口を目指せ' : '宝箱を拾うと開く';
     ui.exitStatus.classList.toggle('open', collected > 0);
+    renderNextGoal('play', run);
   }
 
   function renderTimer(ms) {
@@ -198,16 +285,22 @@
     const allBonus = chests.size === 0 ? 150 : 0;
     const reward = 200 + timeBonus + allBonus;
     const loot = map.chests.reduce((score, chest) => score + (chests.has(chest.cell) ? 0 : chest.rare ? 300 : 100), 0);
-    run.score += reward;
+    const reachedScore = addScore(reward, now);
     run.clears++;
-    clearUntil = now + CLEAR_DELAY;
+    const award = ESCAPE_GOALS.find((goal) => goal.floor === run.clears);
+    clearUntil = now + (award ? AWARD_DELAY : CLEAR_DELAY);
     saveRecords();
     renderHud();
     renderTimer(remaining);
     ui.clearPoints.textContent = `このフロアで +${points(loot + reward)} 点`;
     ui.clearTimeBonus.textContent = `残り時間 +${points(timeBonus)} 点${allBonus ? ' ／ 全回収 +150 点' : ''}`;
+    ui.floorAward.hidden = !award;
+    if (award) {
+      ui.floorAward.dataset.tier = award.id;
+      ui.floorAwardLabel.textContent = award === CAMPAIGN ? `${CAMPAIGN.floor}階脱出 · 本編クリア` : `${award.label}獲得`;
+    }
     ui.overlay.hidden = false;
-    playSound('clear');
+    playSound(award?.id ?? (reachedScore ? 'score' : 'clear'));
   }
 
   function endRun(reason, now) {
@@ -227,8 +320,18 @@
 
   function showResult() {
     resultAt = null;
+    const victory = state === 'victory';
     const records = loadRecords(run.recordKey);
-    ui.reason.textContent = run.reason === 'timeout' ? '時間切れ。ダンジョンが崩壊した。' : 'ライフが尽きた。';
+    ui.resultHeading.textContent = victory ? 'DUNGEON CLEAR!' : 'GAME OVER';
+    ui.reason.textContent = victory ? `${CAMPAIGN.floor}階から脱出し、本編をクリア！` :
+      (run.reason === 'timeout' ? '時間切れ。ダンジョンが崩壊した。' : 'ライフが尽きた。');
+    ui.result.classList.toggle('victory', victory);
+    ui.victoryArt.hidden = !victory;
+    ui.defeatArt.hidden = victory;
+    ui.continue.hidden = !victory;
+    ui.retry.hidden = victory;
+    ui.scoreNotice.hidden = true;
+    ui.resultScoreLabel.textContent = victory ? 'クリア時のスコア' : '最終スコア';
     ui.finalScore.textContent = formatScore(run.score);
     ui.resultBest.textContent = formatScore(records.score);
     ui.resultBestLabel.textContent = run.day ? '日替わりベスト' : 'ハイスコア';
@@ -237,6 +340,20 @@
     ui.finalFloor.textContent = `${run.floor}F`;
     ui.finalChests.textContent = points(run.totalChests);
     ui.finalClears.textContent = points(run.clears);
+    const medal = MEDALS.findLast((goal) => run.clears >= goal.floor);
+    ui.resultMedal.hidden = !medal;
+    if (medal) {
+      ui.resultMedal.dataset.tier = medal.id;
+      ui.resultMedalLabel.textContent = `${medal.label}獲得`;
+    }
+    ui.resultCampaign.hidden = run.clears < CAMPAIGN.floor;
+    ui.resultScoreAward.hidden = run.score < SCORE_TARGET;
+    ui.resultAwards.hidden = !medal && ui.resultCampaign.hidden && ui.resultScoreAward.hidden;
+    renderNextGoal('result', run);
+    ui.resultScoreRemaining.hidden = run.score >= SCORE_TARGET || run.clears >= CAMPAIGN.floor;
+    if (!ui.resultScoreRemaining.hidden) {
+      ui.resultScoreRemaining.textContent = `${points(SCORE_TARGET)}点まであと${points(SCORE_TARGET - run.score)}点`;
+    }
     const updated = [];
     if (run.score > run.openingRecords.score && run.score === records.score) updated.push(run.day ? '日替わりベスト更新' : 'ハイスコア更新');
     if (run.floor > run.openingRecords.floor && run.floor === records.floor) updated.push('最高到達フロア更新');
@@ -275,11 +392,11 @@
     if (chest) {
       chests.delete(next);
       run.totalChests++;
-      run.score += chest.rare ? 300 : 100;
+      const reachedScore = addScore(chest.rare ? 300 : 100, now);
       makeSparks(next, now, chest.rare);
       saveRecords();
       renderHud();
-      playSound(chest.rare ? 'rare' : 'chest');
+      playSound(reachedScore ? 'score' : (chest.rare ? 'rare' : 'chest'));
     }
     if (next === map.exit && chests.size < map.chests.length) clearFloor(now);
   }
@@ -326,10 +443,15 @@
         }
       }
     } else if (state === 'clear' && now >= clearUntil) {
-      run.floor++;
-      prepareFloor();
+      if (run.clears === CAMPAIGN.floor) {
+        state = 'victory';
+        showResult();
+      } else {
+        advanceFloor();
+      }
     }
 
+    if (!ui.scoreNotice.hidden && now >= scoreNoticeUntil) ui.scoreNotice.hidden = true;
     if (state === 'over' && resultAt !== null && now >= resultAt) showResult();
     if (!ui.play.hidden) {
       paintBoard(now);
@@ -374,7 +496,10 @@
     if (event.key === 'Enter' && (state === 'title' || !ui.result.hidden)) {
       if (event.target === ui.sound || event.target === ui.back || event.target === ui.daily) return;
       event.preventDefault();
-      if (!event.repeat) startRun(state === 'title' ? null : run.day);
+      if (!event.repeat) {
+        if (state === 'victory') continueRun();
+        else startRun(state === 'title' ? null : run.day);
+      }
       return;
     }
     const direction = KEY_DIRECTIONS.get(event.key.length === 1 ? event.key.toLowerCase() : event.key);
@@ -410,6 +535,11 @@
     rare: [[660, 0, .06], [880, .06, .07], [1320, .13, .15]],
     hit: [[146, 0, .14, 'sawtooth']],
     clear: [[440, 0, .09], [554, .08, .09], [660, .16, .1], [880, .25, .16]],
+    bronze: [[392, 0, .14], [494, .13, .13], [587, .26, .21]],
+    silver: [[494, 0, .12], [587, .12, .13], [740, .24, .13], [988, .36, .23]],
+    gold: [[523, 0, .12], [659, .12, .12], [784, .24, .12], [1047, .36, .3]],
+    score: [[659, 0, .12], [880, .11, .11], [1175, .22, .22]],
+    campaign: [[523, 0, .17], [659, .14, .17], [784, .28, .17], [1047, .42, .48], [1319, .55, .32]],
     collapse: [[85, 0, .19, 'sawtooth'], [61, .12, .24, 'triangle']],
   };
 
@@ -447,6 +577,7 @@
   ui.start.addEventListener('click', () => startRun());
   ui.daily.addEventListener('click', () => startRun(dailyDate(Date.now())));
   ui.retry.addEventListener('click', () => startRun(run.day));
+  ui.continue.addEventListener('click', continueRun);
   ui.back.addEventListener('click', () => showTitle(true));
   ui.sound.addEventListener('click', () => {
     soundOn = !soundOn;

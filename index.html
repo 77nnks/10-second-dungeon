@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#100d16">
   <meta name="description" content="宝箱を奪い、10秒で脱出。矢印キーとWASDで遊べるダンジョン探索ゲーム。">
   <title>10秒ダンジョン | 10 SECOND DUNGEON</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=campaign-20">
   <script src="dungeon.js" defer></script>
-  <script src="game.js" defer></script>
+  <script src="game.js?v=campaign-20" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -37,6 +37,21 @@
             <img src="assets/opening.webp" width="1536" height="1024" alt="" fetchpriority="high">
           </div>
         </div>
+
+        <section class="goal-board" aria-labelledby="title-goal-heading">
+          <div class="goal-summary">
+            <h2 id="title-goal-heading">通常プレイの次の目標</h2>
+            <strong id="title-next-goal">銅メダル · 5階脱出</strong>
+            <p id="title-goal-remaining">あと5回の脱出</p>
+          </div>
+          <ul class="goal-targets" aria-label="攻略目標" role="list">
+            <li class="goal-target" data-tier="bronze"><span class="award-emblem" aria-hidden="true"></span><strong>銅メダル</strong><small>5階脱出</small><span class="goal-complete" id="title-bronze-earned" hidden>達成</span></li>
+            <li class="goal-target" data-tier="silver"><span class="award-emblem" aria-hidden="true"></span><strong>銀メダル</strong><small>8階脱出</small><span class="goal-complete" id="title-silver-earned" hidden>達成</span></li>
+            <li class="goal-target" data-tier="gold"><span class="award-emblem" aria-hidden="true"></span><strong>金メダル</strong><small>12階脱出</small><span class="goal-complete" id="title-gold-earned" hidden>達成</span></li>
+            <li class="goal-target" data-tier="campaign"><span class="award-emblem" aria-hidden="true"></span><strong>本編クリア</strong><small>20階脱出</small><span class="goal-complete" id="title-campaign-earned" hidden>達成</span></li>
+            <li class="goal-target" data-tier="score"><span class="award-emblem" aria-hidden="true"></span><strong>9,000点挑戦</strong><small id="title-score-remaining">あと9,000点</small><span class="goal-complete" id="title-score-earned" hidden>達成</span></li>
+          </ul>
+        </section>
 
         <div class="title-details">
           <section class="detail-panel" aria-labelledby="controls-title">
@@ -78,6 +93,7 @@
             <canvas id="dungeon-canvas" width="224" height="224" role="img" aria-label="ダンジョンのマップ"></canvas>
             <div class="floor-overlay" id="floor-overlay" role="status" hidden>
               <div class="floor-message">
+                <div class="floor-award" id="floor-award" hidden><span class="award-emblem" aria-hidden="true"></span><strong id="floor-award-label"></strong></div>
                 <h2>FLOOR CLEAR!</h2>
                 <p id="clear-points"></p>
                 <p id="clear-time-bonus"></p>
@@ -86,6 +102,12 @@
           </div>
 
           <div class="movement-panel">
+            <div class="run-goal">
+              <span class="goal-label">次の目標</span>
+              <strong id="play-next-goal">銅メダル · 5階脱出</strong>
+              <div class="run-goal-progress"><span id="play-goal-remaining">あと5回の脱出</span><progress id="play-goal-progress" aria-label="次の目標までの進捗" value="0" max="5"></progress></div>
+              <span class="score-notice" id="score-notice" role="status" hidden>9,000点チャレンジ達成！</span>
+            </div>
             <div class="keyboard-controls">
               <h2>移動キー</h2>
               <div class="keyboard-layouts" role="group" aria-label="移動はWASDまたは矢印キー">
@@ -114,14 +136,15 @@
 
       <section id="result-screen" class="result-screen" aria-labelledby="result-title" hidden>
         <div class="result-art" aria-hidden="true">
-          <img src="assets/ending.webp" width="1536" height="1024" alt="" decoding="async" fetchpriority="low">
+          <img id="defeat-art" src="assets/ending.webp" width="1536" height="1024" alt="" decoding="async" fetchpriority="low">
+          <img id="victory-art" src="assets/victory.webp" width="1536" height="1024" alt="" decoding="async" fetchpriority="low" hidden>
         </div>
         <div class="result-panel">
           <p class="result-mode" id="result-mode" hidden></p>
           <h2 id="result-title" tabindex="-1">GAME OVER</h2>
           <p class="result-reason" id="result-reason"></p>
           <div class="result-score">
-            <div><span>最終スコア</span><strong id="result-score">000000</strong></div>
+            <div><span id="result-score-label">最終スコア</span><strong id="result-score">000000</strong></div>
             <div><span id="result-best-label">ハイスコア</span><strong id="result-high-score">000000</strong></div>
           </div>
           <span class="new-record" id="new-record" hidden></span>
@@ -130,8 +153,19 @@
             <div><dt>回収した宝箱</dt><dd id="result-chests">0</dd></div>
             <div><dt>クリアしたフロア</dt><dd id="result-clears">0</dd></div>
           </dl>
+          <div class="result-awards" id="result-awards" hidden>
+            <span class="result-medal" id="result-medal" hidden><span class="award-emblem" aria-hidden="true"></span><strong id="result-medal-label"></strong></span>
+            <span class="result-medal" id="result-campaign-award" data-tier="campaign" hidden><span class="award-emblem" aria-hidden="true"></span><strong>20階脱出</strong></span>
+            <span class="result-medal" id="result-score-award" data-tier="score" hidden><span class="award-emblem" aria-hidden="true"></span><strong>9,000点達成</strong></span>
+          </div>
+          <div class="result-goal">
+            <div><span class="goal-label">次の目標</span><strong id="result-next-goal"></strong></div>
+            <p id="result-goal-remaining"></p>
+            <p id="result-score-remaining" hidden></p>
+          </div>
           <div class="result-actions">
             <button id="retry-button" class="primary-button" type="button" aria-keyshortcuts="Enter">RETRY <kbd class="action-key" aria-hidden="true">Enter</kbd></button>
+            <button id="continue-button" class="primary-button" type="button" aria-keyshortcuts="Enter" hidden>さらに潜る <kbd class="action-key" aria-hidden="true">Enter</kbd></button>
             <button id="title-button" class="secondary-button" type="button">タイトルへ戻る</button>
           </div>
         </div>

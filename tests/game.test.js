@@ -255,7 +255,7 @@ test('an input at the deadline cannot score, restart resets the run, and records
   for (const key of ['s', 'd', 'a']) game.key(key);
   game.frame(600);
   game.frame();
-  assert.deepEqual(JSON.parse(game.storage.get(recordsKey)), { score: 800, floor: 2 });
+  assert.deepEqual(JSON.parse(game.storage.get(recordsKey)), { score: 800, floor: 2, clears: 1 });
   const reopened = harness(fixture, game.storage);
   assert.equal(reopened.text('title-high-score'), '000800');
   assert.equal(reopened.text('title-best-floor'), '2F');
@@ -279,7 +279,7 @@ test('daily runs retry the same date, keep independent records, and roll over at
   advanceToResult();
   assert.equal(game.text('result-high-score'), '000100');
   assert.match(game.text('result-mode'), /2026\/11\/29/);
-  assert.deepEqual(JSON.parse(storage.get(yesterday)), { score: 100, floor: 1 });
+  assert.deepEqual(JSON.parse(storage.get(yesterday)), { score: 100, floor: 1, clears: 0 });
   assert.deepEqual(JSON.parse(storage.get(recordsKey)), { score: 4321, floor: 8 });
 
   game.advanceWallTime(2000);
@@ -292,7 +292,7 @@ test('daily runs retry the same date, keep independent records, and roll over at
   game.at('daily-button').emit('click');
   game.frame();
   assert.notDeepEqual(seeds[2], seeds[0]);
-  assert.deepEqual(JSON.parse(storage.get(today)), { score: 0, floor: 1 });
+  assert.deepEqual(JSON.parse(storage.get(today)), { score: 0, floor: 1, clears: 0 });
 });
 
 test('the title refreshes the daily best if it stays open across midnight', () => {
@@ -301,4 +301,97 @@ test('the title refreshes the daily best if it stays open across midnight', () =
   assert.equal(game.text('title-daily-score'), '000300');
   game.advanceWallTime(1000);
   assert.equal(game.text('title-daily-score'), '—');
+});
+
+test('medals are earned on escape and clearing 20F pauses the run until the player continues', () => {
+  const game = harness();
+  const milestones = new Map([[5, '銅メダル獲得'], [8, '銀メダル獲得'], [12, '金メダル獲得'], [20, '20階脱出 · 本編クリア']]);
+  game.start();
+
+  for (let floor = 1; floor <= 20; floor++) {
+    assert.equal(game.text('floor-value'), `${floor}F`);
+    const goal = [5, 8, 12, 20].find((target) => floor <= target);
+    assert.equal(game.text('play-goal-remaining'), `あと${goal - floor + 1}回の脱出`);
+    const oldRecord = JSON.parse(game.storage.get(recordsKey));
+    assert.equal(oldRecord.clears, floor - 1);
+    game.key('s');
+    if (floor === 2) {
+      game.key('s'); // Step on the trap once to check that life carries past 20F.
+      game.key('w');
+    }
+    game.key('d');
+    game.frame(9100); // No time bonus, so the 9,000-point goal stays open after victory.
+    game.key('a');
+    assert.equal(game.at('floor-award').hidden, !milestones.has(floor));
+    if (milestones.has(floor)) assert.equal(game.text('floor-award-label'), milestones.get(floor));
+    game.frame(milestones.has(floor) ? 1250 : 600);
+    game.frame();
+    assert.equal(game.at('result-screen').hidden, floor < 20);
+  }
+
+  assert.equal(game.text('result-title'), 'DUNGEON CLEAR!');
+  assert.equal(game.text('result-floor'), '20F');
+  assert.equal(game.text('result-clears'), '20');
+  assert.equal(game.text('result-medal-label'), '金メダル獲得');
+  assert.equal(game.at('result-campaign-award').hidden, false);
+  assert.equal(game.text('result-score'), '006000');
+  assert.equal(game.text('result-next-goal'), '9,000点挑戦');
+  assert.equal(game.text('result-goal-remaining'), 'あと3,000点');
+  assert.deepEqual(JSON.parse(game.storage.get(recordsKey)), { score: 6000, floor: 20, clears: 20 });
+  const reopened = harness(fixture, game.storage);
+  assert.equal(reopened.at('title-campaign-earned').hidden, false);
+  assert.equal(game.at('retry-button').hidden, true);
+  assert.equal(game.at('continue-button').hidden, false);
+  game.frame(30_000);
+  assert.equal(game.text('result-floor'), '20F');
+
+  game.start(); // Enter from the victory screen continues rather than starting over.
+  assert.equal(game.text('floor-value'), '21F');
+  assert.equal(game.text('time-value'), '10.0');
+  assert.equal(game.text('score-value'), '006000');
+  assert.equal(game.life(), 'ライフ 2 / 3');
+  for (const key of ['s', 'd', 'a']) game.key(key);
+  game.frame(600);
+  game.frame();
+  assert.equal(game.text('floor-value'), '22F');
+  assert.equal(game.at('result-screen').hidden, true);
+});
+
+test('the 9,000-point notice pops once and the result tracks it independently of campaign progress', () => {
+  const game = harness();
+  game.start();
+  for (let floor = 1; floor <= 11; floor++) {
+    for (const key of ['s', 'd', 'a']) game.key(key);
+    game.frame(floor === 5 || floor === 8 ? 1250 : 600);
+    game.frame();
+  }
+  assert.equal(game.text('score-value'), '008800');
+  for (const key of ['s', 'd', 'd']) game.key(key);
+  assert.equal(game.text('score-value'), '008900');
+  assert.equal(game.at('score-notice').hidden, true);
+  game.key('d');
+  assert.equal(game.text('score-value'), '009200');
+  assert.equal(game.at('score-notice').hidden, false);
+  game.frame(1900);
+  assert.equal(game.at('score-notice').hidden, true);
+  for (let i = 0; i < 3; i++) game.key('a');
+  assert.equal(game.text('play-next-goal'), '本編クリア · 20階脱出');
+  game.frame(1250);
+  game.frame();
+  game.frame(10_000);
+  game.frame(520);
+  assert.equal(game.text('result-title'), 'GAME OVER');
+  assert.equal(game.at('result-score-award').hidden, false);
+  assert.equal(game.at('result-campaign-award').hidden, true);
+});
+
+test('the title can infer previously escaped floors from legacy records', () => {
+  const storage = new Map([[recordsKey, JSON.stringify({ score: 7750, floor: 11 })]]);
+  const game = harness(fixture, storage);
+  assert.equal(game.at('title-bronze-earned').hidden, false);
+  assert.equal(game.at('title-silver-earned').hidden, false);
+  assert.equal(game.at('title-gold-earned').hidden, true);
+  assert.equal(game.text('title-next-goal'), '金メダル · 12階脱出');
+  assert.equal(game.text('title-goal-remaining'), 'あと2回の脱出');
+  assert.equal(game.text('title-score-remaining'), 'あと1,250点');
 });
